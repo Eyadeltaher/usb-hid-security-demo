@@ -65,6 +65,10 @@ def _find_usb_ancestor(start):
 def correlate_input_device(evdev_path, connected_device_paths, sysfs_input_dir=SYSFS_INPUT_DIR):
     """Match *evdev_path* against Enumeration ``device.device_path`` values.
 
+    Public convenience helper: it currently has no production caller - the
+    engine correlates input devices through ``registry.note_input`` (with
+    ``resolve_usb_parent``) instead.
+
     Returns the matching device path on an exact sysfs-path match (never
     VID:PID alone), or None if the input node has no USB parent or its
     parent is not among *connected_device_paths*.
