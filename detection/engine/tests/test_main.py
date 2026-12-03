@@ -1,12 +1,15 @@
 """Focused unit tests for detection.engine.main (Main Integration phase).
 
-Uses fake queues, fake session managers, a fake ``evdev`` module and
-temporary files: no real socket, input device or hardware is touched.
+Uses fake queues, fake session managers, a fake ``evdev`` module,
+temporary files and a temporary AF_UNIX socket: no Enumeration process,
+real input device or hardware is touched.  The socket-consumer tests are
+skipped explicitly where AF_UNIX sockets are unsupported.
 """
 
 import json
 import queue
 import shutil
+import socket
 import sys
 import tempfile
 import threading
@@ -19,6 +22,7 @@ from unittest.mock import patch
 from detection.engine.main import (
     POLL_SECONDS,
     backfill_registry,
+    consume_events,
     dispatcher_loop,
     input_discovery_loop,
     make_behavior_report_handler,
@@ -113,6 +117,186 @@ class FakeSessionManager:
     def stop_session(self, evdev_path):
         self.stopped.append(evdev_path)
         return True
+
+
+# --- socket consumer -----------------------------------------------------------
+
+class ConsumeEventsTests(unittest.TestCase):
+    """``consume_events()`` over a real temporary AF_UNIX socket.
+
+    The client side plays the role of the Enumeration publisher (one
+    connection per event, a single JSON line each).  No Enumeration
+    process, USB hardware, evdev or root privileges are required, and the
+    tests are skipped where AF_UNIX sockets cannot be bound.
+    """
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="test-sock-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.sock_path = self.tmp / "consumer.sock"
+        self.queue = queue.Queue()
+        self.stop = threading.Event()
+        self.thread = None
+
+        self._require_af_unix()
+
+        patcher = patch("detection.engine.main.SOCKET_PATH", str(self.sock_path))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _require_af_unix(self):
+        """Skip the test where AF_UNIX sockets cannot be created/bound."""
+        if not hasattr(socket, "AF_UNIX"):
+            self.skipTest("AF_UNIX sockets are unavailable on this platform")
+        probe = self.tmp / "probe.sock"
+        try:
+            probe_socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                probe_socket.bind(str(probe))
+            finally:
+                probe_socket.close()
+        except OSError as error:
+            self.skipTest(f"AF_UNIX bind failed on this platform: {error}")
+
+    def start_consumer(self):
+        """Start ``consume_events()`` in a thread; wait until it is bound."""
+        self.thread = threading.Thread(
+            target=consume_events, args=(self.stop, self.queue),
+            name="consumer-under-test",
+        )
+        self.thread.start()
+        self.assertTrue(wait_for(lambda: self.sock_path.exists()))
+
+    def connect_client(self):
+        """Connect a client, retrying while the consumer binds/listens."""
+        deadline = time.monotonic() + 3.0
+        while True:
+            client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                client.connect(str(self.sock_path))
+                return client
+            except OSError:
+                client.close()
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.01)
+
+    def send(self, payload):
+        """Send *payload* (str or bytes) on a fresh connection, then close."""
+        data = payload.encode("utf-8") if isinstance(payload, str) else payload
+        with self.connect_client() as client:
+            client.sendall(data)
+
+    def queued(self):
+        """Drain and return everything currently in the queue."""
+        items = []
+        while True:
+            try:
+                items.append(self.queue.get_nowait())
+            except queue.Empty:
+                return items
+
+    def tearDown(self):
+        self.stop.set()
+        if self.thread is not None:
+            self.thread.join(timeout=POLL_SECONDS + 2.0)
+            self.assertFalse(self.thread.is_alive())
+
+    # --- scenarios ----------------------------------------------------------
+
+    def test_valid_event_is_parsed_and_queued(self):
+        self.start_consumer()
+        event = connect_event("/sys/usb/1-2")
+        self.send(json.dumps(event) + "\n")
+
+        self.assertTrue(wait_for(lambda: not self.queue.empty()))
+        self.assertEqual(self.queued(), [event])
+        self.assertTrue(self.thread.is_alive())
+
+    def test_multiple_newline_separated_events_are_queued(self):
+        self.start_consumer()
+        first = connect_event("/sys/usb/1-2")
+        second = disconnect_event("/sys/usb/1-2")
+        third = connect_event("/sys/usb/1-3")
+        # One connection carrying two lines, then a second connection (the
+        # Enumeration publisher opens one connection per event).
+        self.send(json.dumps(first) + "\n" + json.dumps(second) + "\n")
+        self.send(json.dumps(third) + "\n")
+
+        self.assertTrue(wait_for(lambda: self.queue.qsize() >= 3))
+        self.assertEqual(self.queued(), [first, second, third])
+        self.assertTrue(self.thread.is_alive())
+
+    def test_malformed_json_lines_are_ignored(self):
+        self.start_consumer()
+        good = connect_event("/sys/usb/1-2")
+        self.send("{ this is not json\n")
+        self.send(b"\xff\xfe not utf-8 \n")
+        self.send("also not json ]\n")
+        self.send(json.dumps(good) + "\n")
+
+        self.assertTrue(wait_for(lambda: not self.queue.empty()))
+        self.assertEqual(self.queued(), [good])
+        # The consumer survived every bad line and still accepts events.
+        self.assertTrue(self.thread.is_alive())
+        another = disconnect_event("/sys/usb/1-2")
+        self.send(json.dumps(another) + "\n")
+        self.assertTrue(wait_for(lambda: not self.queue.empty()))
+        self.assertEqual(self.queued(), [another])
+
+    def test_non_dictionary_json_values_are_ignored(self):
+        self.start_consumer()
+        for value in ("[1, 2, 3]", '"just a string"', "42", "null", "true"):
+            self.send(value + "\n")
+        event = connect_event("/sys/usb/1-2")
+        self.send(json.dumps(event) + "\n")
+
+        # The object is sent last: once it arrives, every earlier line has
+        # already been processed and dropped.
+        self.assertTrue(wait_for(lambda: not self.queue.empty()))
+        self.assertEqual(self.queued(), [event])
+        self.assertTrue(self.thread.is_alive())
+
+    def test_stops_cleanly_when_stop_event_is_set(self):
+        self.start_consumer()
+        self.assertTrue(self.thread.is_alive())
+
+        self.stop.set()
+        self.thread.join(timeout=POLL_SECONDS + 2.0)
+
+        self.assertFalse(self.thread.is_alive())
+
+    def test_socket_file_removed_when_consumer_exits(self):
+        self.start_consumer()
+        self.assertTrue(self.sock_path.exists())
+
+        self.stop.set()
+        self.thread.join(timeout=POLL_SECONDS + 2.0)
+
+        self.assertFalse(self.thread.is_alive())
+        self.assertFalse(self.sock_path.exists())
+
+    def test_survives_client_disconnect_and_recv_timeout(self):
+        self.start_consumer()
+
+        # A silent client: the 1.0 s connection recv timeout must return
+        # the consumer to its accept loop.
+        silent = self.connect_client()
+        self.addCleanup(silent.close)
+
+        # A client that disconnects mid-message: the partial line is
+        # dropped and the consumer keeps running.
+        partial = self.connect_client()
+        partial.sendall(b'{"event": "device_conn')
+        partial.close()
+
+        # A later valid event must still be accepted.
+        event = connect_event("/sys/usb/1-2")
+        self.send(json.dumps(event) + "\n")
+
+        self.assertTrue(wait_for(lambda: not self.queue.empty()))
+        self.assertEqual(self.queued(), [event])
+        self.assertTrue(self.thread.is_alive())
 
 
 # --- make_behavior_report_handler -------------------------------------------
@@ -212,6 +396,22 @@ class BackfillTests(unittest.TestCase):
         # or may not exist yet; either way backfill must not raise.
         backfill_registry(self.registry)
 
+    def test_backfill_treats_malformed_nested_device_as_absent(self):
+        # Truthy non-dict device values used to raise AttributeError during
+        # startup; they are treated as "no device_path" and skipped.
+        path = self.tmp / "device_events.jsonl"
+        path.write_text(
+            "\n".join([
+                json.dumps({"event": "device_connected", "device": "not-a-dict"}),
+                json.dumps({"event": "device_disconnected", "device": ["/sys/x"]}),
+            ]),
+            encoding="utf-8",
+        )
+
+        backfill_registry(self.registry, jsonl_path=path)
+
+        self.assertEqual(self.registry.connected_devices(), {})
+
 
 # --- dispatcher ---------------------------------------------------------------
 
@@ -289,6 +489,39 @@ class DispatcherTests(unittest.TestCase):
         self.assertTrue(wait_for(lambda: len(self.records()) == 1))
         self.assertTrue(self.thread.is_alive())
         self.assertEqual(self.records()[0]["event_type"], "device_connected")
+
+    def test_malformed_nested_device_does_not_crash_dispatcher(self):
+        # A truthy non-dict device has no device_path: its record is
+        # skipped, but the dispatcher must survive and keep processing.
+        self.queue.put({
+            "event": "device_connected",
+            "device": "not-a-device",
+            "classification": {"is_hid": True},
+        })
+        self.queue.put(connect_event("/sys/usb/3-1"))  # proves the loop survived
+
+        self.assertTrue(wait_for(lambda: len(self.records()) == 1))
+        self.assertTrue(self.thread.is_alive())
+        record = self.records()[0]
+        self.assertEqual(record["event_type"], "device_connected")
+        self.assertEqual(record["device"]["device_path"], "/sys/usb/3-1")
+
+    def test_malformed_classification_does_not_crash_dispatcher(self):
+        # A truthy non-dict classification is treated as absent: the record
+        # is still written, at severity info with no indicators.
+        self.queue.put({
+            "event": "device_connected",
+            "device": {"device_path": "/sys/usb/4-1",
+                       "vendor_id": "1111", "product_id": "2222"},
+            "classification": "HID",
+        })
+
+        self.assertTrue(wait_for(lambda: len(self.records()) == 1))
+        self.assertTrue(self.thread.is_alive())
+        record = self.records()[0]
+        self.assertEqual(record["event_type"], "device_connected")
+        self.assertEqual(record["severity"], "info")
+        self.assertEqual(record["indicators"], [])
 
 
 # --- input discovery -----------------------------------------------------------

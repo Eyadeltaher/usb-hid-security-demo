@@ -37,8 +37,13 @@ def evaluate_device_event(event):
     indicators = []
 
     # Disconnect events carry no classification and produce no indicators.
-    classification = event.get("classification") or {}
-    device = event.get("device") or {}
+    # A non-dict (malformed event) is treated as absent.
+    classification = event.get("classification")
+    if not isinstance(classification, dict):
+        classification = {}
+    device = event.get("device")
+    if not isinstance(device, dict):
+        device = {}
 
     if classification.get("is_hid"):
         indicators.append({

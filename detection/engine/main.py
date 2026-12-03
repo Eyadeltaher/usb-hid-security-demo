@@ -1,6 +1,6 @@
 """Detection Engine entry point.
 
-Responsibilities (implemented in later phases):
+Responsibilities:
 
 - Own the Unix socket consumer at ``/run/usb-security/enumerator.sock``,
   following the existing newline-delimited JSON protocol used by
@@ -141,7 +141,10 @@ def dispatcher_loop(stop_event, event_queue, registry, session_manager, writer):
             continue
 
         event_type = event.get("event")
-        device = event.get("device") or {}
+        device = event.get("device")
+        # A non-dict (malformed event) is treated as absent.
+        if not isinstance(device, dict):
+            device = {}
         device_path = device.get("device_path")
 
         if event_type == "device_connected":
@@ -301,7 +304,10 @@ def backfill_registry(registry, jsonl_path=None):
                 # Return value ignored: sessions start in the live loops only.
                 registry.add_device(event)
             elif event_type == "device_disconnected":
-                device = event.get("device") or {}
+                device = event.get("device")
+                # A non-dict (malformed event) is treated as absent.
+                if not isinstance(device, dict):
+                    device = {}
                 device_path = device.get("device_path")
                 if device_path:
                     registry.remove_device(device_path)

@@ -72,6 +72,34 @@ class DeviceEventTests(unittest.TestCase):
         })
         self.assertEqual(result, {"severity": "info", "indicators": []})
 
+    def test_non_dict_classification_does_not_crash(self):
+        # A truthy non-dict classification used to raise AttributeError and
+        # could terminate the dispatcher thread; it is treated as absent.
+        for malformed in ("HID", ["HID"], 42, True, []):
+            result = rules.evaluate_device_event({
+                "event": "device_connected",
+                "device": {"device_path": "/sys/x"},
+                "classification": malformed,
+            })
+            self.assertEqual(result, {"severity": "info", "indicators": []})
+
+    def test_non_dict_device_does_not_crash(self):
+        # The classification says HID, but the device identity is unusable:
+        # the indicator is still produced with null evidence fields.
+        for malformed in ("not-a-device", ["/sys/x"], 42):
+            result = rules.evaluate_device_event({
+                "event": "device_connected",
+                "device": malformed,
+                "classification": {"is_hid": True, "is_composite": False},
+            })
+            self.assertEqual(result["severity"], "info")
+            self.assertEqual(len(result["indicators"]), 1)
+            indicator = result["indicators"][0]
+            self.assertEqual(indicator["id"], "new_hid_device")
+            self.assertIsNone(indicator["evidence"]["device_path"])
+            self.assertIsNone(indicator["evidence"]["vendor_id"])
+            self.assertIsNone(indicator["evidence"]["product_id"])
+
 
 class KeystrokeRuleTests(unittest.TestCase):
 
