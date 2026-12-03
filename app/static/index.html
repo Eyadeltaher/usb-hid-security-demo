@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HID Sentinel — Device overview</title>
+  <script>
+    (() => {
+      let preference = "system";
+      try { preference = localStorage.getItem("usb_hid_dashboard_theme") || "system"; } catch {}
+      const theme = preference === "system"
+        ? (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+        : preference;
+      document.documentElement.dataset.theme = theme === "dark" ? "dark" : "light";
+      document.documentElement.dataset.themePreference = ["light", "dark", "system"].includes(preference) ? preference : "system";
+    })();
+  </script>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="layout-shell">
+    <!-- Primary application navigation -->
+    <aside class="sidebar" aria-label="Main navigation">
+      <div class="sidebar-brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3z" />
+            <path d="M9 12l2 2 4-4" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-name">HID Sentinel</div>
+          <div class="brand-sub">A calmer view of device security</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="Workspace">
+        <div class="nav-group">
+          <span class="nav-group-label">Your workspace</span>
+          <button type="button" class="nav-item active" data-view="overview">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="7" height="7" rx="1" />
+              <rect x="14" y="3" width="7" height="7" rx="1" />
+              <rect x="3" y="14" width="7" height="7" rx="1" />
+              <rect x="14" y="14" width="7" height="7" rx="1" />
+            </svg>
+          </span>
+            <span class="nav-label">Overview</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <span class="nav-group-label">Devices</span>
+          <button type="button" class="nav-item" data-view="devices">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 2v14" />
+              <path d="M8 6l4-4 4 4" />
+              <circle cx="12" cy="19" r="3" />
+              <path d="M12 10h5v3" />
+              <circle cx="17" cy="14" r="1.5" />
+            </svg>
+          </span>
+            <span class="nav-label">Connected devices</span>
+            <span id="navDevicesCount" class="nav-badge mono hidden">0</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <span class="nav-group-label">Activity</span>
+          <button type="button" class="nav-item" data-view="events">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 9v4" />
+              <path d="M12 17h.01" />
+              <path d="M10.3 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+            </svg>
+          </span>
+            <span class="nav-label">Activity history</span>
+            <span id="navAlertsBadge" class="nav-badge nav-badge-alert mono hidden">0</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <span class="nav-group-label">System</span>
+          <button type="button" class="nav-item" data-view="monitor">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 17l6-6-6-6" />
+              <path d="M12 19h8" />
+            </svg>
+          </span>
+            <span class="nav-label">Data source</span>
+          </button>
+        </div>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-footer-title">Your privacy matters</div>
+        <div class="sidebar-footer-sub">This workspace lists devices and recorded signals. It does not capture what you type.</div>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <main class="main-column">
+      <!-- Top Utility Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="page-context"><span class="context-kicker">Workspace</span><span class="context-separator">/</span><strong id="currentPageLabel">Overview</strong></div>
+          <span id="modeBadge" class="badge badge-live">Live JSONL</span>
+        </div>
+
+        <div class="topbar-controls">
+          <div class="connection-pill" id="connectionPill" role="status" aria-live="polite" title="Connection to the local dashboard server">
+            <span class="status-dot" id="connectionDot"></span>
+            <span id="connectionText">Connecting...</span>
+          </div>
+
+          <label class="theme-control" for="themeSelect"><span class="sr-only">Color theme</span>
+            <select id="themeSelect" class="theme-select" aria-label="Color theme">
+              <option value="system">System theme</option>
+              <option value="light">Light theme</option>
+              <option value="dark">Dark theme</option>
+            </select>
+          </label>
+
+          <button type="button" id="togglePollingBtn" class="btn btn-ghost btn-sm" aria-pressed="true">
+            Pause Auto-Refresh
+          </button>
+
+          <button type="button" id="refreshBtn" class="btn btn-secondary btn-sm">
+            Refresh
+          </button>
+
+          <button type="button" id="toggleModeBtn" class="btn btn-primary btn-sm">
+            Load Demo Data
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Workspace Container -->
+      <div class="workspace-container">
+        <!-- Contextual Status / Demo / Warning Banner -->
+        <div id="bannerContainer" class="banner-stack" aria-live="polite"></div>
+
+        <!-- VIEW: OVERVIEW -->
+        <section id="viewOverview" class="view-section">
+          <div class="page-head">
+            <div>
+              <h1>Your security, at a glance</h1>
+              <p class="page-subtitle">A clear look at connected devices and the activity recorded on this computer.</p>
+            </div>
+            <div class="page-head-meta">
+                <span class="meta-chip">Updated <span id="lastCheckedText" class="mono">—</span></span>
+            </div>
+          </div>
+
+          <!-- KPI Strip -->
+          <section class="summary-grid" aria-label="Status summary">
+            <article class="summary-card summary-card-status">
+                <div class="summary-label">What we’ve observed</div>
+              <div class="summary-value-row">
+                <span id="overallStatusBadge" class="severity-pill severity-info">Waiting for data</span>
+              </div>
+              <div id="overallStatusHint" class="summary-sub">Based on the events currently available</div>
+            </article>
+
+            <article class="summary-card">
+              <div class="summary-label">Events in source</div>
+              <div id="totalEventsValue" class="summary-value mono">0</div>
+              <div id="eventBreakdownHint" class="summary-sub">Connected: 0 · Disconnected: 0 · Reports: 0</div>
+            </article>
+
+            <article class="summary-card">
+              <div class="summary-label">Devices currently connected</div>
+              <div id="connectedDevicesValue" class="summary-value mono">0</div>
+              <div id="connectedDevicesHint" class="summary-sub">Derived from connect/disconnect sequence</div>
+            </article>
+
+            <article class="summary-card">
+              <div class="summary-label">Events to review</div>
+              <div id="alertsValue" class="summary-value mono">0</div>
+              <div id="alertsHint" class="summary-sub">High: 0 · Medium: 0 · Low: 0</div>
+            </article>
+          </section>
+
+          <!-- Activity and review summary -->
+          <section class="charts-grid overview-analytics" aria-label="Activity and review summary">
+            <article class="panel chart-panel">
+              <div class="panel-header">
+                <div>
+                  <h2>Activity over time</h2>
+                  <span id="timelineChartScope" class="panel-note">Device and behavior events</span>
+                </div>
+                <span class="panel-note">Recent activity</span>
+              </div>
+              <div id="timelineChartContainer" class="chart-body"></div>
+            </article>
+
+            <article class="panel chart-panel">
+              <div class="panel-header">
+                <div>
+                  <h2>Worth a closer look</h2>
+                  <span id="severityChartScope" class="panel-note">Signals grouped by severity</span>
+                </div>
+              </div>
+              <div id="severityChartContainer" class="chart-body"></div>
+            </article>
+          </section>
+
+          <article class="panel chart-panel keystroke-panel">
+            <div class="panel-header">
+              <div>
+                <h2>Typing patterns</h2>
+                <span id="keystrokeChartScope" class="panel-note">Session pace estimates from behavior reports</span>
+              </div>
+              <span id="keystrokeDemoTag" class="badge badge-demo hidden">Demo Data</span>
+            </div>
+            <div id="keystrokeChartContainer" class="chart-body"></div>
+          </article>
+        </section>
+
+        <!-- VIEW: USB DEVICES -->
+        <section id="viewDevices" class="view-section hidden">
+          <div class="page-head">
+            <div>
+              <h1>Connected devices</h1>
+              <p class="page-subtitle">See the USB devices Windows currently recognizes and the devices in your event history.</p>
+            </div>
+          </div>
+
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Your device list</h2>
+                <span id="devicesSourceNote" class="panel-note">Loading device inventory…</span>
+              </div>
+              <span id="devicesTableCount" class="panel-note">0 devices</span>
+            </div>
+            <div id="devicesTableContainer" class="table-wrap"></div>
+          </section>
+        </section>
+
+        <!-- VIEW: MONITOR / SOURCE -->
+        <section id="viewMonitor" class="view-section hidden">
+          <div class="page-head">
+            <div>
+              <h1>Data source</h1>
+              <p class="page-subtitle">Check where activity records come from and whether the source is available.</p>
+            </div>
+          </div>
+
+          <section class="monitor-grid">
+            <article class="panel">
+              <div class="panel-header">
+                <h2>Activity source status</h2>
+                <span id="monitorStatusPill" class="severity-pill severity-idle">—</span>
+              </div>
+              <div id="monitorDetailsBody" class="monitor-body"></div>
+            </article>
+
+            <article class="panel">
+              <div class="panel-header">
+                <h2>Technical details</h2>
+                <span class="panel-note">Read-only inspection</span>
+              </div>
+              <div class="monitor-code-wrap">
+                <pre id="monitorJsonSnapshot" class="code-snapshot mono">{}</pre>
+              </div>
+            </article>
+          </section>
+        </section>
+
+        <!-- SHARED EVENTS WORKSPACE -->
+        <section id="eventsWorkspaceSection" class="workspace-grid">
+          <section class="panel events-panel" aria-label="Detection events">
+            <div class="panel-header events-header">
+              <div>
+                <h2 id="eventsSectionTitle">Recent activity</h2>
+                <span id="eventsCountNote" class="panel-note">0 events</span>
+              </div>
+              <div class="events-header-actions">
+                <button type="button" id="resetFiltersBtn" class="btn btn-ghost btn-sm hidden">
+                  Reset Filters
+                </button>
+              </div>
+            </div>
+
+            <!-- Filters & Search Toolbar -->
+            <div class="filters-bar">
+              <div class="filter-field filter-search">
+                <label for="searchInput">Search activity</label>
+                <input
+                  type="search"
+                  id="searchInput"
+                  placeholder="Search by device, event, or indicator…"
+                  autocomplete="off"
+                />
+              </div>
+
+              <div class="filter-field">
+                <label for="eventTypeFilter">Event Type</label>
+                <select id="eventTypeFilter">
+                  <option value="all">All Event Types</option>
+                  <option value="device_connected">Device connected</option>
+                  <option value="device_disconnected">Device disconnected</option>
+                  <option value="behavior_report">Behavior report</option>
+                </select>
+              </div>
+
+              <div class="filter-field">
+                <label for="severityFilter">Severity</label>
+                <select id="severityFilter">
+                  <option value="all">All Severities</option>
+                  <option value="high">High</option>
+                  <option value="medium">Medium</option>
+                  <option value="low">Low</option>
+                  <option value="info">Info</option>
+                </select>
+              </div>
+
+              <div class="filter-field">
+                <label for="timeRangeFilter">Time Range</label>
+                <select id="timeRangeFilter">
+                  <option value="all">All History</option>
+                  <option value="15m">Last 15 Minutes</option>
+                  <option value="1h">Last 1 Hour</option>
+                  <option value="24h">Last 24 Hours</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="eventsContainer" class="events-body">
+              <div class="state-box">Loading monitoring data...</div>
+            </div>
+          </section>
+
+          <aside class="panel detail-panel" aria-label="Selected event details">
+            <div class="panel-header">
+              <h2>Event Details</h2>
+              <span id="detailLineBadge" class="panel-note mono">No event selected</span>
+            </div>
+            <div id="detailContainer" class="detail-body">
+              <div class="state-box state-box-muted">
+                Select an event row to inspect device identity, matched indicators, evidence, and behavior summary.
+              </div>
+            </div>
+          </aside>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
