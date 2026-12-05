@@ -1,7 +1,7 @@
 # USB HID Keystroke Injector Firmware
 
 > **⚠️ EDUCATIONAL & RESEARCH DISCLAIMER**  
-> This firmware is developed strictly for **academic and educational purposes** as part of a Computer Organization & Security coursework project. It is designed to demonstrate the mechanics of USB Human Interface Device (HID) protocols, hardware-level trust assumptions, and keystroke dynamics within an **isolated virtual lab environment**.  
+> This firmware is developed strictly for **academic and educational purposes** as part of a Computer Organization coursework project. It is designed to demonstrate the mechanics of USB Human Interface Device (HID) protocols, hardware-level trust assumptions, and keystroke dynamics within an **isolated virtual lab environment**.  
 > **Unauthorized deployment against systems without explicit permission is strictly prohibited and illegal.** The authors assume no responsibility for any misuse of this code.
 
 ---
