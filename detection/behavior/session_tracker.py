@@ -2,7 +2,7 @@ import datetime
 import time
 
 class SessionTracker:
-    def __init__(self, session_minutes=5):
+    def __init__(self, session_minutes=1):
         self.session_minutes = session_minutes
         self.start_time = None
         self.end_time = None

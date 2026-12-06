@@ -4,7 +4,7 @@ import evdev
 from detection.behavior.behavior_manager import BehaviorManager
 
 class USBListener:
-    def __init__(self, session_minutes=5):
+    def __init__(self, session_minutes=1):
         self.manager = BehaviorManager(session_minutes=session_minutes)
         self.known_devices = set(evdev.list_devices())
 

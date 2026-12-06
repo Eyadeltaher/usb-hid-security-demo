@@ -8,7 +8,7 @@ from detection.behavior.monitors.process_monitor import ProcessMonitor
 from detection.behavior.session_tracker import SessionTracker
 
 class BehaviorManager:
-    def __init__(self, session_minutes=5):
+    def __init__(self, session_minutes=1):
         self.session_tracker = SessionTracker(session_minutes)
 
     def run_behavior_analysis(self, device_path):

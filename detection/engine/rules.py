@@ -13,7 +13,7 @@ Conservative interpretation constraints:
 - interpreter process detection alone must not produce a high-risk verdict;
 - curl/wget detection means a process *name* was observed - it does not
   prove an actual network connection;
-- chmod detection does not prove a malicious permission change;
+- permission-tool detection does not prove a successful permission change;
 - higher severity comes only from combinations of *independent* behavioural
   indicators; results always explain the observed evidence and never claim
   maliciousness with certainty.
@@ -186,29 +186,25 @@ def evaluate_behavior_report(report):
         break
 
     # --- permission activity --------------------------------------------
-    # chmod within 10 s - never proof that permissions actually changed.
+    # Report permission-tool processes observed during the session.
     for event in report.get("permission_changes") or []:
         if event.get("signal") != "permission_tool_process_seen":
-            continue
-        seconds = event.get("seconds_after_plug")
-        if seconds is None or seconds > NEAR_START_SECONDS:
             continue
         indicators.append({
             "id": "permission_tool_near_plug",
             "category": "permission",
             "severity": "low",
             "description": (
-                f"A permission tool process ('{event.get('tool')}') was "
-                f"observed {seconds} seconds after plug-in. Observing chmod "
-                "does not prove that file permissions were actually changed."
+                f"Permission tool '{event.get('tool')}' was observed for "
+                f"'{event.get('file')}'. This does not confirm the command "
+                "successfully changed permissions."
             ),
             "evidence": {
-                "signal": event.get("signal"),
                 "tool": event.get("tool"),
-                "seconds_after_plug": seconds,
+                "file": event.get("file"),
+                "seconds_after_plug": event.get("seconds_after_plug"),
             },
         })
-        break
 
     return {"severity": _aggregate(indicators), "indicators": indicators}
 
