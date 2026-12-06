@@ -126,7 +126,7 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
         path = parsed.path
 
         if path == "/api/events":
-            payload = read_detection_results(self.server.data_file)
+            payload = read_detection_results(self.server.data_file); payload = payload if payload["status"] not in ("missing", "empty") else __import__("app.data_reader" if __package__ else "data_reader", fromlist=["read_enumeration_events"]).read_enumeration_events()
             self._send_json(HTTPStatus.OK, payload)
             return
 
