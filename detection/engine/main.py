@@ -30,7 +30,7 @@ from detection.engine import correlation, registry, results, rules, sessions
 SOCKET_PATH = "/run/usb-security/enumerator.sock"
 
 # Behavior session window passed to BehaviorManager(session_minutes=...).
-SESSION_MINUTES = 5
+SESSION_MINUTES = 1
 
 # Poll interval (seconds) used by socket accept / dispatcher / discovery loops.
 POLL_SECONDS = 0.5

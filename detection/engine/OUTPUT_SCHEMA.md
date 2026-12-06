@@ -59,7 +59,7 @@ therefore have `severity: "info"` with `indicators: []`.
 ### `behavior_report`
 
 Generated when a **behavior session completes** (session window:
-`SESSION_MINUTES = 5`), via the BehaviorManager callback — **not** immediately
+`SESSION_MINUTES = 1`), via the BehaviorManager callback — **not** immediately
 on device connection. Evaluated with `rules.evaluate_behavior_report`. This is
 the only event type where `input_device` and `behavior_summary` are populated.
 
@@ -219,7 +219,7 @@ values are fabricated sample data.
 - **`behavior_report` arrives when the behavior session completes**, not
   immediately on device connection. After a device is plugged in, expect a
   `device_connected` record first and a `behavior_report` only after the
-  ~5-minute session window finishes.
+  ~1-minute session window finishes.
 
 ---
 

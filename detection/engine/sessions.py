@@ -36,7 +36,7 @@ def _default_behavior_factory(session_minutes):
 class SessionManager:
     """Start, stop and join Behavior Analysis sessions; one per input node."""
 
-    def __init__(self, on_report=None, registry=None, behavior_factory=None, session_minutes=5):
+    def __init__(self, on_report=None, registry=None, behavior_factory=None, session_minutes=1):
         self._on_report = on_report or (lambda *args: None)
         self._registry = registry
         self._factory = behavior_factory or _default_behavior_factory
@@ -137,7 +137,7 @@ class SessionManager:
             tracker.end_session()
             time.sleep(0.01)
 
-    def join_all(self, timeout=5.0):
+    def join_all(self, timeout=1.0):
         """Join worker threads for up to *timeout* seconds each."""
         with self._lock:
             threads = [
