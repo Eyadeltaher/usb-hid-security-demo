@@ -321,3 +321,68 @@ def read_detection_results(file_path: str | Path | None = None) -> dict[str, Any
         "error_message": None,
         "stats": summarize_records(records),
     }
+
+
+
+def read_enumeration_events(file_path=None):
+    """Read Enumerator JSONL as informational dashboard events."""
+    target = Path(file_path) if file_path is not None else (
+        Path(__file__).resolve().parent.parent
+        / "detection" / "enumeration" / "output" / "device_events.jsonl"
+    )
+    source = {
+        "mode": "enumeration_file",
+        "path": str(target.resolve()),
+        "file_exists": target.exists(),
+        "readable": False,
+        "file_size_bytes": None,
+        "modified_at_utc": None,
+    }
+    payload = {
+        "status": "missing", "is_demo": False, "source": source,
+        "events": [], "invalid_lines": [], "invalid_line_count": 0,
+        "last_line_incomplete": False, "error_message": None,
+        "stats": summarize_records([]),
+    }
+    if not target.exists():
+        return payload
+    try:
+        stat = target.stat()
+        source["file_size_bytes"] = stat.st_size
+        source["modified_at_utc"] = datetime.fromtimestamp(
+            stat.st_mtime, tz=timezone.utc
+        ).isoformat()
+        lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as exc:
+        payload["status"] = "read_error"
+        payload["error_message"] = str(exc)
+        return payload
+    source["readable"] = True
+    records = []
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            raw = json.loads(line)
+        except ValueError:
+            payload["invalid_line_count"] += 1
+            continue
+        if (not isinstance(raw, dict)
+                or raw.get("event") not in ("device_connected", "device_disconnected")
+                or not isinstance(raw.get("timestamp"), str)
+                or not isinstance(raw.get("device"), dict)):
+            payload["invalid_line_count"] += 1
+            continue
+        event = {
+            "event_type": raw["event"], "timestamp": raw["timestamp"],
+            "severity": "info", "indicators": [], "device": raw["device"],
+        }
+        for key in ("classification", "history"):
+            if key in raw:
+                event[key] = raw[key]
+        records.append({"line_number": number, "event": event})
+    payload["events"] = records
+    payload["status"] = ("ok" if records else
+                            "invalid_data" if payload["invalid_line_count"] else "empty")
+    payload["stats"] = summarize_records(records)
+    return payload
