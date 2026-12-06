@@ -1,69 +1,70 @@
 import os
+import stat
 import time
-import psutil
-
-PERMISSION_COMMANDS = {"chmod", "chown", "chgrp", "setfacl", "getfacl", "umask", "sudo", "su", "pkexec"}
 
 class PermissionMonitor:
     def __init__(self, session_tracker):
         self.session_tracker = session_tracker
+        self.watch_directories = ["/home", "/tmp", "/dev/shm"]
+        self.file_modes = self._get_file_modes()
         self.results = []
 
-    def monitor_process_activity(self):
-        seen_processes = set()
-        behavior_dir = os.path.abspath(
-            os.path.join(os.path.dirname(__file__), "..")
-        )
+    def _get_file_modes(self):
+        file_modes = {}
 
-        while self.session_tracker.is_active():
-            for process in psutil.process_iter(
-                ["pid", "name", "cmdline", "cwd"]
+        for base_directory in self.watch_directories:
+            if not os.path.isdir(base_directory):
+                print(
+                    f"[!] Permission monitor directory unavailable: "
+                    f"{base_directory}"
+                )
+                continue
+
+            try:
+                file_modes[base_directory] = stat.S_IMODE(
+                    os.lstat(base_directory).st_mode
+                )
+            except OSError as error:
+                print(f"[!] Could not read {base_directory}: {error}")
+                continue
+
+            for folder, subdirectories, filenames in os.walk(
+                base_directory,
+                onerror=lambda error: print(
+                    f"[!] Could not scan {error.filename}: {error}"
+                ),
             ):
-                try:
-                    process_id = process.info["pid"]
+                for name in subdirectories + filenames:
+                    path = os.path.join(folder, name)
 
-                    if process_id in seen_processes:
-                        continue
-                    seen_processes.add(process_id)
-
-                    name = (process.info["name"] or "").lower()
-
-                    if name not in PERMISSION_COMMANDS:
+                    try:
+                        file_modes[path] = stat.S_IMODE(os.lstat(path).st_mode)
+                    except OSError:
                         continue
 
-                    command = process.info["cmdline"] or []
-                    if len(command) < 3:
-                        continue
+        return file_modes
 
-                    working_dir = process.info["cwd"] or os.getcwd()
-                    file_path = os.path.abspath(
-                        os.path.join(working_dir, command[-1])
-                    )
+    def monitor_process_activity(self):
+        while self.session_tracker.is_active():
+            current_modes = self._get_file_modes()
 
-                    if os.path.commonpath(
-                        [behavior_dir, file_path]
-                    ) != behavior_dir:
-                        continue
+            for path, new_mode in current_modes.items():
+                old_mode = self.file_modes.get(path)
 
+                if old_mode is not None and old_mode != new_mode:
                     self.results.append({
-                        "signal": "permission_tool_process_seen",
+                        "signal": "file_permissions_changed",
                         "seconds_after_plug": round(
                             time.monotonic()
                             - self.session_tracker.start_seconds,
                             2
                         ),
-                        "tool": name,
-                        "file": os.path.relpath(file_path, behavior_dir),
+                        "file": path,
+                        "old_mode": oct(old_mode),
+                        "new_mode": oct(new_mode),
                     })
 
-                except (
-                    psutil.NoSuchProcess,
-                    psutil.AccessDenied,
-                    psutil.ZombieProcess,
-                    ValueError,
-                ):
-                    continue
-
+            self.file_modes = current_modes
             time.sleep(0.1)
 
     def get_results(self):

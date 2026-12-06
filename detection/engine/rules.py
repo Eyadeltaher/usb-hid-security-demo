@@ -136,29 +136,28 @@ def evaluate_behavior_report(report):
 
     # --- network activity ------------------------------------------------
     # A process *name* within 10 s of plug-in - never proof of a connection.
+        # --- established TCP connections -----------------------------------
     for event in report.get("network_activity") or []:
-        if event.get("signal") != "network_tool_process_seen":
+        if event.get("signal") != "tcp_connection_established":
             continue
-        seconds = event.get("seconds_after_plug")
-        if seconds is None or seconds > NEAR_START_SECONDS:
-            continue
+
         indicators.append({
-            "id": "network_tool_near_plug",
+            "id": "tcp_connection_established",
             "category": "network",
-            "severity": "medium",
+            "severity": "low",
             "description": (
-                f"A network tool process ('{event.get('tool')}') was "
-                f"observed {seconds} seconds after plug-in. This only means "
-                "a process such as curl or wget was seen; it does not prove "
-                "that a network connection occurred."
+                "A new established TCP connection was observed during "
+                "the behavior session."
             ),
             "evidence": {
-                "signal": event.get("signal"),
-                "tool": event.get("tool"),
-                "seconds_after_plug": seconds,
+                "pid": event.get("pid"),
+                "local_address": event.get("local_address"),
+                "local_port": event.get("local_port"),
+                "remote_address": event.get("remote_address"),
+                "remote_port": event.get("remote_port"),
+                "seconds_after_plug": event.get("seconds_after_plug"),
             },
         })
-        break
 
     # --- process execution ----------------------------------------------
     # An interpreter name within 10 s - never proof a script ran.
@@ -183,25 +182,25 @@ def evaluate_behavior_report(report):
                 "seconds_after_plug": seconds,
             },
         })
-        break
 
     # --- permission activity --------------------------------------------
     # Report permission-tool processes observed during the session.
     for event in report.get("permission_changes") or []:
-        if event.get("signal") != "permission_tool_process_seen":
+        if event.get("signal") != "file_permissions_changed":
             continue
+
         indicators.append({
-            "id": "permission_tool_near_plug",
+            "id": "file_permissions_changed",
             "category": "permission",
             "severity": "low",
             "description": (
-                f"Permission tool '{event.get('tool')}' was observed for "
-                f"'{event.get('file')}'. This does not confirm the command "
-                "successfully changed permissions."
+                f"Permissions changed for '{event.get('file')}' during "
+                "the session."
             ),
             "evidence": {
-                "tool": event.get("tool"),
                 "file": event.get("file"),
+                "old_mode": event.get("old_mode"),
+                "new_mode": event.get("new_mode"),
                 "seconds_after_plug": event.get("seconds_after_plug"),
             },
         })
