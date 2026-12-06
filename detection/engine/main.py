@@ -51,7 +51,7 @@ def consume_events(stop_event, event_queue):
     Shutdown: the listening socket uses ``POLL_SECONDS`` accept timeouts so
     the loop can observe *stop_event*; the socket file is removed only if
     this process bound it (an active socket owned by another process is
-    never deleted - the stale-socket probe mirrors ``event_consumer.py``).
+    never deleted - the stale-socket probe is the single-instance guard).
     """
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     bound = False
@@ -59,7 +59,7 @@ def consume_events(stop_event, event_queue):
     try:
         Path(SOCKET_PATH).parent.mkdir(parents=True, exist_ok=True)
 
-        # Stale-socket / single-instance check (cf. event_consumer.py).
+        # Stale-socket / single-instance check.
         if os.path.exists(SOCKET_PATH):
             probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             try:
