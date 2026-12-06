@@ -1,6 +1,7 @@
 #include <ctype.h>
 #include <dirent.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <linux/input.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -44,6 +45,28 @@ static bool is_keyboard(int fd) {
 }
 
 
+/*
+ * True when the event node is backed by a USB device.
+ *
+ * The /sys/class/input/eventN symlink points at the device's sysfs node, so
+ * USB devices contain "/usb" in that path while built-in PS/2 keyboards
+ * (e.g. ../../devices/platform/i8042/serio0/...) do not.
+ */
+static bool is_usb_event(const char *event_name) {
+    char link[PATH_MAX];
+    char resolved[PATH_MAX];
+
+    snprintf(link, sizeof(link), "/sys/class/input/%s", event_name);
+
+    ssize_t length = readlink(link, resolved, sizeof(resolved) - 1);
+    if (length < 0) {
+        return false;
+    }
+    resolved[length] = '\0';
+
+    return strstr(resolved, "/usb") != NULL;
+}
+
 char *find_keyboard_path(void) {
     DIR *dir = opendir("/dev/input");
     if (!dir) {
@@ -52,7 +75,7 @@ char *find_keyboard_path(void) {
 
     struct dirent *entry;
     char path[512];
-    char *result = NULL;
+    char *usb_fallback = NULL;
 
     while ((entry = readdir(dir)) != NULL) {
         
@@ -68,15 +91,29 @@ char *find_keyboard_path(void) {
             continue; 
         }
 
-        if (is_keyboard(fd)) {
-            result = strdup(path);
-            close(fd);
-            break;
+        bool keyboard = is_keyboard(fd);
+        close(fd);
+        if (!keyboard) {
+            continue;
         }
 
-        close(fd);
+        /*
+         * /dev/input readdir order is not stable, and a freshly plugged USB
+         * HID injector can be returned before the laptop's own keyboard.
+         * Prefer a non-USB (built-in) keyboard and keep the first USB
+         * keyboard only as a fallback.
+         */
+        if (!is_usb_event(entry->d_name)) {
+            free(usb_fallback);
+            closedir(dir);
+            return strdup(path);
+        }
+
+        if (usb_fallback == NULL) {
+            usb_fallback = strdup(path);
+        }
     }
 
     closedir(dir);
-    return result;
+    return usb_fallback;
 }
