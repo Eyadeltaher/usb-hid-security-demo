@@ -1,0 +1,19 @@
+[Unit]
+Description=USB HID Security Demo - USB Enumeration Service
+After=usb-hid-engine.service
+Wants=usb-hid-engine.service
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@REPO@/detection/enumeration
+Environment=PYTHONUNBUFFERED=1
+# Wait briefly for the Engine to bind the socket; failure is ignored so the
+# enumerator still starts and persists events to its JSONL for recovery.
+ExecStartPre=-/usr/bin/timeout 10 /bin/sh -c 'until [ -S /run/usb-security/enumerator.sock ]; do sleep 0.2; done'
+ExecStart=/usr/bin/python3 main.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

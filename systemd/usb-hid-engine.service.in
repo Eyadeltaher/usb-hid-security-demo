@@ -1,0 +1,15 @@
+[Unit]
+Description=USB HID Security Demo - Detection Engine
+After=local-fs.target
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@REPO@
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m detection.engine.main
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
