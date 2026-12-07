@@ -881,6 +881,9 @@ function renderEventsTable(filteredRecords) {
 }
 
 function renderDetailPanel(filteredRecords) {
+  const previousRawJson = dom.detailContainer.querySelector(".raw-json-details");
+  const previousRawJsonOpen = Boolean(previousRawJson?.open);
+  const previousRawJsonKey = previousRawJson?.dataset.recordKey;
   const allRecords = state.payload?.events || [];
   let selectedItem =
     allRecords.find((item) => recordKey(item) === state.selectedKey) || null;
@@ -1046,7 +1049,7 @@ function renderDetailPanel(filteredRecords) {
     ${deviceHtml}
     ${indicatorsHtml}
     ${behaviorHtml}
-    <details class="raw-json-details">
+    <details class="raw-json-details" data-record-key="${escapeHtml(recordKey(selectedItem))}"${previousRawJsonOpen && previousRawJsonKey === recordKey(selectedItem) ? " open" : ""}>
       <summary>View raw DetectionResult JSON</summary>
       <pre class="raw-json-pre mono">${escapeHtml(JSON.stringify(ev, null, 2))}</pre>
     </details>
