@@ -117,21 +117,23 @@ Possible `id` values and their exact `evidence` keys:
 | `high_typing_speed` | `keystroke` | `medium` | `estimated_wpm`, `sample_sufficient` |
 | `regular_key_timing` | `keystroke` | `medium` | `regular_timing` |
 | `typing_started_immediately` | `keystroke` | `low` | `started_immediately` |
-| `network_tool_near_plug` | `network` | `medium` | `signal`, `tool`, `seconds_after_plug` |
+| `tcp_connection_established` | `network` | `medium` when `seconds_after_plug <= 10.0`, else `low` | `pid`, `local_address`, `local_port`, `remote_address`, `remote_port`, `seconds_after_plug` |
 | `interpreter_near_plug` | `process` | `low` | `signal`, `process`, `seconds_after_plug` |
-| `permission_tool_near_plug` | `permission` | `low` | `signal`, `tool`, `seconds_after_plug` |
+| `file_permissions_changed` | `permission` | `medium` when the new mode grants others write or execute access, else `low` | `file`, `old_mode`, `new_mode`, `seconds_after_plug` |
 
 Rule thresholds (from `rules.py`): `WPM_THRESHOLD = 60.0`,
-`NEAR_START_SECONDS = 10.0`.
+`NEAR_START_SECONDS = 10.0` — the near plug-in window used by
+`interpreter_near_plug` and by the `medium` variant of
+`tcp_connection_established`.
 
 ### 3.3 `behavior_summary`
 
 Produced by `_behavior_summary()` — a condensed, JSON-safe view of the
-BehaviorManager report. The raw report structures (`keystroke_analysis`,
-`network_activity`, `permission_changes`, `process_executions`) are **not**
-included. When a behavior report is present, all eight keys are always
-present; the field itself is `null` for `device_connected` /
-`device_disconnected` records.
+BehaviorManager report. The raw `keystroke_analysis`, `network_activity`
+and `process_executions` structures are **not** included; `permission_changes`
+is included as the full list of raw permission events. When a behavior
+report is present, all nine keys are always present; the field itself is
+`null` for `device_connected` / `device_disconnected` records.
 
 | Key | Type | Purpose |
 |---|---|---|
@@ -141,6 +143,7 @@ present; the field itself is `null` for `device_connected` /
 | `estimated_wpm` | `number` or `null` | Estimated typing speed. |
 | `keystroke_error` | `string` or `null` | Error message if keystroke analysis failed; otherwise `null`. |
 | `network_events` | `integer` | Count of entries in `network_activity` (always an integer, `0` if none). |
+| `permission_changes` | `array` of `object` | The full raw permission events (`signal`, `file`, `old_mode`, `new_mode`, `seconds_after_plug`); `[]` when none. |
 | `permission_events` | `integer` | Count of entries in `permission_changes`. |
 | `process_events` | `integer` | Count of entries in `process_executions`. |
 
@@ -154,10 +157,12 @@ Four levels, ordered from least to most severe
 - **`info`** — no indicators matched (e.g. every `device_disconnected`, or a
   connect that is neither HID nor composite). Informational only.
 - **`low`** — a single weak observation (e.g. typing started immediately, an
-  interpreter or chmod process seen near plug-in).
+  interpreter seen near plug-in, a permission change that does not grant
+  others write or execute access, a TCP connection later in the session).
 - **`medium`** — a stronger single observation (e.g. typing speed ≥ 60 WPM
-  with a sufficient sample, unusually regular key timing, a network tool seen
-  within 10 s of plug-in).
+  with a sufficient sample, unusually regular key timing, a TCP connection
+  within 10 s of plug-in, a permission change granting others write or
+  execute access).
 - **`high`** — only via aggregation (see below).
 
 **Aggregation** (`rules._aggregate`): the overall severity is the worst
@@ -165,7 +170,8 @@ indicator level, with one exception — when the worst level is `medium` and
 there are **two or more `medium` indicators from different categories**
 (independent observations), the result is escalated to `high`. Two `medium`
 indicators from the *same* category (e.g. fast typing plus regular typing
-timing) are not independent and stay at `medium`. With no indicators the
+timing) are not independent and stay at `medium`. Multiple `low` indicators
+never escalate, whatever their number or categories. With no indicators the
 result is `info`.
 
 Each indicator also carries its own `severity`, which is never `high`.
@@ -190,10 +196,10 @@ values are fabricated sample data.
 {"timestamp": "2026-12-03T09:21:07.654321+00:00", "event_type": "device_disconnected", "device": {"device_path": "/sys/devices/pci0000:00/usb1/1-2", "vendor_id": "2341", "product_id": "8036"}, "input_device": null, "severity": "info", "indicators": [], "behavior_summary": null}
 ```
 
-### `behavior_report` (two mediums from different categories → `high`)
+### `behavior_report` (keystroke medium + near-plug network medium → `high`)
 
 ```json
-{"timestamp": "2026-12-03T09:26:11.111111+00:00", "event_type": "behavior_report", "device": {"device_path": "/sys/devices/pci0000:00/usb1/1-2", "vendor_id": "2341", "product_id": "8036"}, "input_device": "/dev/input/event5", "severity": "high", "indicators": [{"id": "high_typing_speed", "category": "keystroke", "severity": "medium", "description": "Typing speed was estimated at 75.0 WPM (threshold 60) from a sufficient sample. Fast typing alone is not proof of malicious activity.", "evidence": {"estimated_wpm": 75.0, "sample_sufficient": true}}, {"id": "network_tool_near_plug", "category": "network", "severity": "medium", "description": "A network tool process ('curl') was observed 3 seconds after plug-in. This only means a process such as curl or wget was seen; it does not prove that a network connection occurred.", "evidence": {"signal": "network_tool_process_seen", "tool": "curl", "seconds_after_plug": 3}}], "behavior_summary": {"connected_at": "2026-12-02 10:00:00", "duration_minutes": 4.85, "total_keys": 80, "estimated_wpm": 75.0, "keystroke_error": null, "network_events": 1, "permission_events": 0, "process_events": 0}}
+{"timestamp": "2026-12-03T09:26:11.111111+00:00", "event_type": "behavior_report", "device": {"device_path": "/sys/devices/pci0000:00/usb1/1-2", "vendor_id": "2341", "product_id": "8036"}, "input_device": "/dev/input/event5", "severity": "high", "indicators": [{"id": "high_typing_speed", "category": "keystroke", "severity": "medium", "description": "Typing speed was estimated at 75.0 WPM (threshold 60) from a sufficient sample. Fast typing alone is not proof of malicious activity.", "evidence": {"estimated_wpm": 75.0, "sample_sufficient": true}}, {"id": "typing_started_immediately", "category": "keystroke", "severity": "low", "description": "Typing began within 3 seconds of the device being plugged in.", "evidence": {"started_immediately": true}}, {"id": "tcp_connection_established", "category": "network", "severity": "medium", "description": "A new established TCP connection was observed 3.0 seconds after plug-in (within 10 s). A connection soon after plug-in is suspicious, but it does not prove the connected device caused it.", "evidence": {"pid": 2314, "local_address": "192.168.1.10", "local_port": 51234, "remote_address": "93.184.216.34", "remote_port": 443, "seconds_after_plug": 3.0}}], "behavior_summary": {"connected_at": "2026-12-02 10:00:00", "duration_minutes": 0.95, "total_keys": 120, "estimated_wpm": 75.0, "keystroke_error": null, "network_events": 1, "permission_changes": [], "permission_events": 0, "process_events": 0}}
 ```
 
 ---

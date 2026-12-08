@@ -332,6 +332,36 @@ class BehaviorReportHandlerTests(unittest.TestCase):
         self.assertIn("typing_started_immediately", indicator_ids)
         self.assertEqual(record["behavior_summary"]["total_keys"], 120)
 
+    def test_handler_evaluates_every_permission_event(self):
+        # The whole report reaches evaluate_behavior_report(), so every
+        # permission event becomes its own indicator in the written record.
+        self.registry.add_device(connect_event("/sys/bus/usb/devices/1-2"))
+        handler = make_behavior_report_handler(self.registry, self.writer)
+
+        report = behavior_report()
+        report["permission_changes"] = [
+            {"signal": "file_permissions_changed", "file": "/tmp/a",
+             "old_mode": "0o644", "new_mode": "0o777",
+             "seconds_after_plug": 3.0},
+            {"signal": "file_permissions_changed", "file": "/tmp/b",
+             "old_mode": "0o600", "new_mode": "0o644",
+             "seconds_after_plug": 7.0},
+        ]
+        handler("/dev/input/event5", "/sys/bus/usb/devices/1-2", report)
+
+        records = read_jsonl(self.tmp / "detection_results.jsonl")
+        self.assertEqual(len(records), 1)
+        permission_indicators = [
+            indicator for indicator in records[0]["indicators"]
+            if indicator["id"] == "file_permissions_changed"
+        ]
+        self.assertEqual(len(permission_indicators), 2)
+        # Risky change (medium) plus typing_started_immediately (low):
+        # a single medium category stays medium.
+        self.assertEqual(records[0]["severity"], "medium")
+        self.assertEqual(
+            records[0]["behavior_summary"]["permission_events"], 2)
+
     def test_handler_does_not_crash_when_write_fails(self):
         # A file where a directory should be: write() returns False and the
         # handler must not raise, so the session worker keeps running.
