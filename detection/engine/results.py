@@ -58,6 +58,7 @@ def _behavior_summary(behavior):
         "estimated_wpm": keystrokes.get("estimated_wpm"),
         "keystroke_error": keystrokes.get("error"),
         "network_events": len(behavior.get("network_activity") or []),
+        "permission_changes": behavior.get("permission_changes") or [],
         "permission_events": len(behavior.get("permission_changes") or []),
         "process_events": len(behavior.get("process_executions") or []),
     }

@@ -1,0 +1,15 @@
+[Unit]
+Description=USB HID Security Demo - Dashboard
+After=usb-hid-engine.service
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@REPO@
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 app/server.py --host 127.0.0.1 --port 8080
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

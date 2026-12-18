@@ -1,26 +1,23 @@
-### Brief to run enumeration. ( gives data about the devices that connects or dis connect)
+### Quick run
+
+Install the dependencies first (sections 7 and 8), then start the Detection
+Engine **before** the Enumeration Service. The Detection Engine is the single
+consumer of `/run/usb-security/enumerator.sock`; do not start a second socket
+listener.
 
 ```bash
-sudo dnf install python3 python3-pip python3-pyudev
+# terminal 1 - repository root
+python3 -m detection.engine.main
 
-### the consumer is the part that accept data from the publisher it will print in terminal so you ### can edit to direct data to your code it depends on socket.
+# terminal 2 - this directory
+cd detection/enumeration
+python3 main.py
+```
 
-sudo cd enumeration
-sudo python3 enumeration/event_consumer.py
+For a persistent setup, install the systemd units from the repository root
+(see `systemd/README.md`).
 
-
-### then run the publisher this the part that produce data 
-sudo python3 main.py 
-
-# or you can
-# (&) makes it run in background so you can use terminal but becareful here
-sudo python3 main.py &
-##  here if you want to terminate main.py
-sudo pkill -f "python3 main.py"
-
-
-
-### here is the shape of data 
+### Here is the shape of data 
 
 ## 5. Event Format
 
@@ -209,6 +206,17 @@ pyudev>=0.24.0
 
 Other modules, including `json`, `socket`, `pathlib`, and `datetime`, are part of Python's standard library.
 
+The Detection Engine and Behavior Analysis additionally require `evdev` and
+`psutil`. Install all three as system packages so the services see them:
+
+```bash
+# Debian / Ubuntu
+sudo apt install python3-evdev python3-pyudev python3-psutil
+
+# Arch
+sudo pacman -S --needed python-evdev python-pyudev python-psutil
+```
+
 ## 8. Installation
 
 ### Debian / Ubuntu
@@ -232,13 +240,23 @@ python3 -m pip install -r requirements.txt
 
 ## 9. Execution
 
-Run the Enumeration Service from its project directory:
+Start the Detection Engine first, then the Enumeration Service:
 
 ```bash
-sudo python3 main.py
+# terminal 1 - repository root
+python3 -m detection.engine.main
+
+# terminal 2 - this directory
+cd detection/enumeration
+python3 main.py
 ```
 
-The service should run in the background using systemd in a production environment.
+Both processes run as your normal user; no `sudo` is required once the
+runtime directory and group permissions are configured.
+
+The service should run in the background using systemd in a production
+environment. Ready-made unit templates live in `systemd/` at the repository
+root (see `systemd/README.md`).
 
 ## 10. Operating System Compatibility
 

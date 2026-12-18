@@ -6,41 +6,46 @@ class NetworkMonitor:
         self.session_tracker = session_tracker
         self.results = []
 
+    def _get_connections(self):
+        connections = {}
+
+        for connection in psutil.net_connections(kind="tcp"):
+            if connection.status != psutil.CONN_ESTABLISHED or not connection.raddr:
+                continue
+
+            local = tuple(connection.laddr)
+            remote = tuple(connection.raddr)
+            key = (connection.pid, local, remote)
+
+            connections[key] = {
+                "pid": connection.pid,
+                "local_address": local[0],
+                "local_port": local[1],
+                "remote_address": remote[0],
+                "remote_port": remote[1],
+            }
+
+        return connections
+
     def monitor_network_activity(self):
-        seen_processes = set()
-        network_tool_names = {
-            "curl", "wget", "ngrok", "nc", "scp", "ftp"
-        }
+        previous = self._get_connections()
 
         while self.session_tracker.is_active():
-            for process in psutil.process_iter(["pid", "name"]):
-                try:
-                    process_id = process.info["pid"]
+            current = self._get_connections()
 
-                    if process_id in seen_processes:
-                        continue
-                    seen_processes.add(process_id)
+            for key, connection in current.items():
+                if key not in previous:
+                    self.results.append({
+                        "signal": "tcp_connection_established",
+                        "seconds_after_plug": round(
+                            time.monotonic()
+                            - self.session_tracker.start_seconds,
+                            2
+                        ),
+                        **connection,
+                    })
 
-                    name = (process.info["name"] or "").lower()
-
-                    if name in network_tool_names:
-                        self.results.append({
-                            "signal": "network_tool_process_seen",
-                            "seconds_after_plug": round(
-                                time.monotonic()
-                                - self.session_tracker.start_seconds,
-                                2
-                            ),
-                            "tool": name
-                        })
-
-                except (
-                    psutil.NoSuchProcess,
-                    psutil.AccessDenied,
-                    psutil.ZombieProcess
-                ):
-                    continue
-
+            previous = current
             time.sleep(0.1)
 
     def get_results(self):

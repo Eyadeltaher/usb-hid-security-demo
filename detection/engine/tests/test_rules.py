@@ -153,36 +153,42 @@ class KeystrokeRuleTests(unittest.TestCase):
 
 class NearPlugRuleTests(unittest.TestCase):
 
-    def test_network_tool_within_window_is_medium_with_caveat(self):
+    def test_near_plug_tcp_connection_is_medium_with_caveat(self):
         result = rules.evaluate_behavior_report(make_report(
-            network_activity=[{"signal": "network_tool_process_seen",
-                               "seconds_after_plug": 4.5, "tool": "curl"}]))
+            network_activity=[{"signal": "tcp_connection_established",
+                               "seconds_after_plug": 4.5,
+                               "pid": 1234,
+                               "local_address": "192.168.1.10",
+                               "local_port": 51234,
+                               "remote_address": "93.184.216.34",
+                               "remote_port": 443}]))
         self.assertEqual(result["severity"], "medium")
         indicator = result["indicators"][0]
-        self.assertEqual(indicator["id"], "network_tool_near_plug")
-        self.assertIn("does not prove that a network connection occurred",
-                      indicator["description"])
-        self.assertEqual(indicator["evidence"]["tool"], "curl")
+        self.assertEqual(indicator["id"], "tcp_connection_established")
+        self.assertEqual(indicator["category"], "network")
+        self.assertEqual(indicator["severity"], "medium")
+        self.assertIn("does not prove", indicator["description"])
+        self.assertEqual(indicator["evidence"]["remote_port"], 443)
         self.assertEqual(indicator["evidence"]["seconds_after_plug"], 4.5)
 
-    def test_network_tool_outside_window_is_ignored(self):
+    def test_later_tcp_connection_is_low(self):
         result = rules.evaluate_behavior_report(make_report(
-            network_activity=[{"signal": "network_tool_process_seen",
-                               "seconds_after_plug": 15.0, "tool": "curl"}]))
-        self.assertEqual(result["indicators"], [])
+            network_activity=[{"signal": "tcp_connection_established",
+                               "seconds_after_plug": 30.0}]))
+        self.assertEqual(result["severity"], "low")
+        self.assertEqual(result["indicators"][0]["severity"], "low")
 
-    def test_network_tool_at_exactly_ten_seconds_counts(self):
+    def test_tcp_connection_at_exactly_ten_seconds_is_medium(self):
         result = rules.evaluate_behavior_report(make_report(
-            network_activity=[{"signal": "network_tool_process_seen",
-                               "seconds_after_plug": 10.0, "tool": "nc"}]))
+            network_activity=[{"signal": "tcp_connection_established",
+                               "seconds_after_plug": 10.0}]))
         self.assertEqual(result["severity"], "medium")
 
-    def test_network_tool_without_seconds_is_ignored(self):
-        # Conservative: the 10 s window cannot be confirmed.
+    def test_tcp_connection_without_seconds_is_low(self):
+        # Conservative: the near-plug window cannot be confirmed.
         result = rules.evaluate_behavior_report(make_report(
-            network_activity=[{"signal": "network_tool_process_seen",
-                               "tool": "wget"}]))
-        self.assertEqual(result["indicators"], [])
+            network_activity=[{"signal": "tcp_connection_established"}]))
+        self.assertEqual(result["severity"], "low")
 
     def test_interpreter_within_window_is_low_with_caveat(self):
         result = rules.evaluate_behavior_report(make_report(
@@ -200,20 +206,63 @@ class NearPlugRuleTests(unittest.TestCase):
                                  "process": "bash"}]))
         self.assertEqual(result["indicators"], [])
 
-    def test_chmod_within_window_is_low_with_caveat(self):
+    def test_benign_permission_change_is_low_with_caveat(self):
         result = rules.evaluate_behavior_report(make_report(
-            permission_changes=[{"signal": "permission_tool_process_seen",
-                                 "seconds_after_plug": 8.0, "tool": "chmod"}]))
+            permission_changes=[{"signal": "file_permissions_changed",
+                                 "file": "/tmp/notes.txt",
+                                 "old_mode": "0o644", "new_mode": "0o600",
+                                 "seconds_after_plug": 8.0}]))
         self.assertEqual(result["severity"], "low")
-        self.assertIn(
-            "does not prove that file permissions were actually changed",
-            result["indicators"][0]["description"])
+        indicator = result["indicators"][0]
+        self.assertEqual(indicator["id"], "file_permissions_changed")
+        self.assertEqual(indicator["severity"], "low")
+        self.assertIn("does not prove", indicator["description"])
 
-    def test_chmod_outside_window_is_ignored(self):
+    def test_risky_permission_change_is_medium(self):
+        # New mode grants others write access (world-writable).
         result = rules.evaluate_behavior_report(make_report(
-            permission_changes=[{"signal": "permission_tool_process_seen",
-                                 "seconds_after_plug": 55.0, "tool": "chmod"}]))
-        self.assertEqual(result["indicators"], [])
+            permission_changes=[{"signal": "file_permissions_changed",
+                                 "file": "/tmp/dropper",
+                                 "old_mode": "0o644", "new_mode": "0o777",
+                                 "seconds_after_plug": 8.0}]))
+        self.assertEqual(result["severity"], "medium")
+        self.assertEqual(result["indicators"][0]["severity"], "medium")
+
+    def test_permission_change_without_new_mode_is_low(self):
+        # Without the observed mode the risky check cannot be confirmed.
+        result = rules.evaluate_behavior_report(make_report(
+            permission_changes=[{"signal": "file_permissions_changed",
+                                 "file": "/tmp/notes.txt",
+                                 "seconds_after_plug": 5.0}]))
+        self.assertEqual(result["severity"], "low")
+
+    def test_multiple_permission_events_produce_multiple_indicators(self):
+        result = rules.evaluate_behavior_report(make_report(
+            permission_changes=[
+                {"signal": "file_permissions_changed", "file": "/tmp/a",
+                 "old_mode": "0o644", "new_mode": "0o777",
+                 "seconds_after_plug": 3.0},
+                {"signal": "file_permissions_changed", "file": "/tmp/b",
+                 "old_mode": "0o600", "new_mode": "0o644",
+                 "seconds_after_plug": 7.0},
+            ]))
+        self.assertEqual(len(result["indicators"]), 2)
+        severities = [indicator["severity"]
+                      for indicator in result["indicators"]]
+        self.assertEqual(severities, ["medium", "low"])
+
+    def test_multiple_network_events_produce_multiple_indicators(self):
+        result = rules.evaluate_behavior_report(make_report(
+            network_activity=[
+                {"signal": "tcp_connection_established",
+                 "seconds_after_plug": 2.0},
+                {"signal": "tcp_connection_established",
+                 "seconds_after_plug": 30.0},
+            ]))
+        self.assertEqual(len(result["indicators"]), 2)
+        severities = [indicator["severity"]
+                      for indicator in result["indicators"]]
+        self.assertEqual(severities, ["medium", "low"])
 
 
 class AggregationTests(unittest.TestCase):
@@ -246,20 +295,48 @@ class AggregationTests(unittest.TestCase):
         self.assertEqual(result["severity"], "medium")
 
     def test_independent_mediums_raise_to_high(self):
+        # A risky permission change plus a near-plug TCP connection are
+        # two independent medium observations.
+        result = rules.evaluate_behavior_report(make_report(
+            permission_changes=[{"signal": "file_permissions_changed",
+                                 "file": "/tmp/dropper",
+                                 "old_mode": "0o644", "new_mode": "0o777",
+                                 "seconds_after_plug": 3.0}],
+            network_activity=[{"signal": "tcp_connection_established",
+                               "seconds_after_plug": 3.0}]))
+        self.assertEqual(result["severity"], "high")
+
+    def test_keystroke_medium_plus_risky_permission_medium_is_high(self):
         result = rules.evaluate_behavior_report(make_report(
             keystroke_analysis={"estimated_wpm": 75.0,
                                 "sample_sufficient": True},
-            network_activity=[{"signal": "network_tool_process_seen",
-                               "seconds_after_plug": 3.0, "tool": "curl"}]))
+            permission_changes=[{"signal": "file_permissions_changed",
+                                 "file": "/home/user/.bashrc",
+                                 "old_mode": "0o644", "new_mode": "0o777",
+                                 "seconds_after_plug": 12.0}]))
+        self.assertEqual(result["severity"], "high")
+
+    def test_keystroke_medium_plus_near_plug_tcp_medium_is_high(self):
+        result = rules.evaluate_behavior_report(make_report(
+            keystroke_analysis={"estimated_wpm": 75.0,
+                                "sample_sufficient": True},
+            network_activity=[{"signal": "tcp_connection_established",
+                               "seconds_after_plug": 2.0}]))
         self.assertEqual(result["severity"], "high")
 
     def test_high_survives_mixed_low_indicators(self):
         result = rules.evaluate_behavior_report(make_report(
-            keystroke_analysis={"regular_timing": True},
-            network_activity=[{"signal": "network_tool_process_seen",
-                               "seconds_after_plug": 3.0, "tool": "wget"}],
-            permission_changes=[{"signal": "permission_tool_process_seen",
-                                 "seconds_after_plug": 4.0, "tool": "chmod"}]))
+            keystroke_analysis={"regular_timing": True,
+                                "started_immediately": True},
+            permission_changes=[{"signal": "file_permissions_changed",
+                                 "file": "/tmp/dropper",
+                                 "old_mode": "0o644", "new_mode": "0o777",
+                                 "seconds_after_plug": 4.0}],
+            network_activity=[{"signal": "tcp_connection_established",
+                               "seconds_after_plug": 30.0}],
+            process_executions=[{"signal": "interpreter_process_seen",
+                                 "seconds_after_plug": 1.0,
+                                 "process": "sh"}]))
         self.assertEqual(result["severity"], "high")
 
 
@@ -273,8 +350,8 @@ class SerialisationTests(unittest.TestCase):
         behavior_result = rules.evaluate_behavior_report(make_report(
             keystroke_analysis={"estimated_wpm": 75.0,
                                 "sample_sufficient": True},
-            network_activity=[{"signal": "network_tool_process_seen",
-                               "seconds_after_plug": 3.0, "tool": "curl"}]))
+            network_activity=[{"signal": "tcp_connection_established",
+                               "seconds_after_plug": 3.0}]))
         json.dumps(device_result)
         json.dumps(behavior_result)
 
